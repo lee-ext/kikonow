@@ -14,6 +14,7 @@ import (
 
 	"github.com/unrealm-ai/kikonow/agent-engine/internal/harness"
 	"github.com/unrealm-ai/kikonow/agent-engine/internal/repository"
+	"github.com/unrealm-ai/kikonow/contracts/environment"
 )
 
 type _Items[T any] struct {
@@ -55,6 +56,10 @@ type HarnessConfig struct {
 	SubSessions                bool         `json:"sub_sessions,omitempty"`
 	CardContext                string       `json:"task_card_context,omitempty"`
 	TaskProgressToken          string       `json:"task_progress_token,omitempty"`
+	PlanDagToken               string       `json:"plan_dag_token,omitempty"`
+	StepWorkerToken            string       `json:"step_worker_token,omitempty"`
+	ReviewerToken              string       `json:"reviewer_token,omitempty"`
+	MemoryToken                string       `json:"memory_token,omitempty"`
 	AttachmentToken            string       `json:"attachment_token"`
 	CapabilityToken            string       `json:"capability_token"`
 	Resources                  Resources    `json:"resources"`
@@ -65,6 +70,12 @@ type HarnessConfig struct {
 	TaskSpaceID                string       `json:"task_space_id,omitempty"`
 	TaskID                     string       `json:"task_id,omitempty"`
 	ConversationID             string       `json:"conversation_id"`
+	SandboxAccessMode          string       `json:"sandbox_access_mode,omitempty"`
+	BuiltinProfile             string       `json:"builtin_profile,omitempty"`
+	SessionRole                string       `json:"session_role,omitempty"`
+	OrchestratorWake           bool         `json:"orchestrator_wake,omitempty"`
+	OrchestratorFocusTaskID    string       `json:"orchestrator_focus_task_id,omitempty"`
+	CompactionSummary          string       `json:"compaction_summary,omitempty"`
 	Mode                       string       `json:"mode"`
 	APIKey                     string       `json:"api_key"`
 	WebhookFile                *WebhookFile `json:"webhook_file,omitempty"`
@@ -88,6 +99,14 @@ type HarnessConfig struct {
 
 func (c HarnessConfig) EmployeeResourcesAllowed() bool {
 	return !c.ConfirmationOnly && (c.Mode == "task" || c.Mode == "chat" && c.ChatExecution)
+}
+
+func (c HarnessConfig) SandboxReadOnly() bool {
+	return c.SandboxAccessMode == environment.AccessReadOnly || c.BuiltinProfile == "ro_no_bash"
+}
+
+func (c HarnessConfig) BuiltinBashDisabled() bool {
+	return c.SandboxReadOnly() || c.BuiltinProfile == "rw_no_bash"
 }
 
 func (c HarnessConfig) HasKikoCLIScope(scope string) bool {

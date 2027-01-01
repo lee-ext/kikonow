@@ -40,7 +40,7 @@ jobs:
           node-version: '24.18.1'
       - uses: actions/setup-go@v6
         with:
-          go-version-file: contracts/prompts/go.mod
+          go-version: '1.27.5'
           cache: false
       - name: Validate scripts and synthetic fixtures without model credentials
         run: |

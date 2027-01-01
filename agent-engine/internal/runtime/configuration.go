@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/unrealm-ai/kikonow/agent-engine/internal/builtin"
@@ -76,7 +77,7 @@ func (w *Worker) prepareConfiguration(ctx context.Context, current repository.Wo
 			return out, "", err
 		}
 	}
-	w.configureEmployeeContext(&out, cfg)
+	w.configureEmployeeContext(&out, turn.Input.ID, cfg)
 	configureBuiltin(&out, cfg, endpoint)
 	return configurationSignature(out, cfg.APIKey, cfg.Resources.Skills...)
 }
@@ -164,20 +165,35 @@ func (w *Worker) prepareRestrictedConfirmation(out preparedSession, input string
 	return configurationSignature(out, cfg.APIKey)
 }
 
-func (w *Worker) configureEmployeeContext(out *preparedSession, cfg integration.HarnessConfig) {
+func (w *Worker) configureEmployeeContext(out *preparedSession, inputID string, cfg integration.HarnessConfig) {
 	if cfg.EmployeeResourcesAllowed() && !cfg.ConfirmationOnly {
-		w.configureBusinessTools(out, cfg)
+		w.configureBusinessTools(out, inputID, cfg)
 	}
 }
 
 func configureBuiltin(out *preparedSession, cfg integration.HarnessConfig, endpoint integration.Endpoint) {
+	if cfg.SandboxReadOnly() {
+		out.SandboxReadOnly = true
+	}
+	if cfg.BuiltinBashDisabled() {
+		out.BuiltinNoBash = true
+		cfg.CLIGrant, cfg.KikoCLIGrant, cfg.FeishuCLIGrant, cfg.FeishuCLIAppID, cfg.WecomCLIGrant = "", "", "", "", ""
+		cfg.KikoCLIScopes = nil
+	}
+	builtinNames := chatBuiltinNames
+	if cfg.SandboxReadOnly() {
+		builtinNames = chatReadOnlyBuiltinNames
+	} else if cfg.BuiltinBashDisabled() {
+		builtinNames = chatRWNoBashBuiltinNames
+	}
 	if cfg.Mode == "chat" && cfg.FixedChatCatalog && cfg.EmployeeResourcesAllowed() && endpoint.URL == "" {
 		var catalogue struct {
 			Tools []harness.MCPDefinition `json:"tools"`
 		}
 		if json.Unmarshal(builtin.Catalog, &catalogue) == nil {
-			out.ChatMCP[runnerMCPServer] = harness.ChatMCPServer{Headers: map[string]string{}, Tools: catalogue.Tools,
-				SchemaOnly: true, RequiredTools: chatBuiltinNames}
+			filtered := filterBuiltinCatalogTools(catalogue.Tools, builtinNames)
+			out.ChatMCP[runnerMCPServer] = harness.ChatMCPServer{Headers: map[string]string{}, Tools: filtered,
+				SchemaOnly: true, RequiredTools: builtinNames}
 		}
 		return
 	}
@@ -188,19 +204,29 @@ func configureBuiltin(out *preparedSession, cfg integration.HarnessConfig, endpo
 	if cfg.Mode == "chat" {
 		required := []string{"read"}
 		if endpoint.LocalCatalog {
-			required = chatBuiltinNames
+			required = builtinNames
 		}
 		out.ChatMCP[runnerMCPServer] = harness.ChatMCPServer{URL: endpoint.URL, Headers: headers, RequiredTools: required}
 	} else if endpoint.LocalCatalog && out.HumanTools.StableMCP {
-		configureTaskBuiltinBridge(out, endpoint.URL, headers)
+		configureTaskBuiltinBridge(out, endpoint.URL, headers, builtinNames)
 	} else {
 		out.MCP[runnerMCPServer] = map[string]any{"url": endpoint.URL, "headers": headers, "exposure": "direct"}
 	}
 }
 
+func filterBuiltinCatalogTools(all []harness.MCPDefinition, allowed []string) []harness.MCPDefinition {
+	out := make([]harness.MCPDefinition, 0, len(allowed))
+	for _, tool := range all {
+		if slices.Contains(allowed, tool.Name) {
+			out = append(out, tool)
+		}
+	}
+	return out
+}
+
 // Task and chat use the same signed, per-turn Engine dispatch point, while
 // preserving Pi's native tool names and stable registrations on task turns.
-func configureTaskBuiltinBridge(out *preparedSession, url string, headers map[string]string) {
+func configureTaskBuiltinBridge(out *preparedSession, url string, headers map[string]string, allowed []string) {
 	var catalogue struct {
 		Tools []harness.MCPDefinition `json:"tools"`
 	}
@@ -211,11 +237,12 @@ func configureTaskBuiltinBridge(out *preparedSession, url string, headers map[st
 		out.RelayServers = map[string]harness.RelayServer{}
 		out.RelayHeaders = map[string]map[string]string{}
 	}
-	exposure := make(map[string]string, len(catalogue.Tools))
-	for _, tool := range catalogue.Tools {
+	tools := filterBuiltinCatalogTools(catalogue.Tools, allowed)
+	exposure := make(map[string]string, len(tools))
+	for _, tool := range tools {
 		exposure[tool.Name] = "direct"
 	}
-	out.RelayServers[runnerMCPServer] = harness.RelayServer{URL: url, Tools: catalogue.Tools, ToolExposure: exposure}
+	out.RelayServers[runnerMCPServer] = harness.RelayServer{URL: url, Tools: tools, ToolExposure: exposure}
 	out.RelayHeaders[runnerMCPServer] = headers
 }
 
@@ -390,7 +417,7 @@ func (w *Worker) configureFixedChatWorkCatalogue(out *preparedSession, cfg integ
 	}
 }
 
-func (w *Worker) configureBusinessTools(out *preparedSession, cfg integration.HarnessConfig) {
+func (w *Worker) configureBusinessTools(out *preparedSession, inputID string, cfg integration.HarnessConfig) {
 	if cfg.CardToken != "" && !cfg.FixedChatCatalog {
 		w.configureCardTools(out, cfg)
 	}
@@ -398,6 +425,56 @@ func (w *Worker) configureBusinessTools(out *preparedSession, cfg integration.Ha
 		out.RelayServers["task_progress"] = harness.RelayServer{URL: w.Backend.URL + "/mcp/task-progress?profile=task", ToolExposure: map[string]string{"task_card_update_progress": "direct"}}
 		out.RelayHeaders["task_progress"] = map[string]string{"Authorization": "Bearer " + cfg.TaskProgressToken, "X-Kiko-Progress-Input": out.HumanTools.Input}
 	}
+	workInput := out.HumanTools.Input
+	if workInput == "" {
+		workInput = inputID
+	}
+	w.configurePlanAndMemoryTools(out, workInput, cfg)
+}
+
+func (w *Worker) configurePlanAndMemoryTools(out *preparedSession, inputID string, cfg integration.HarnessConfig) {
+	mount := func(name, path, token string, tools []string) {
+		if token == "" {
+			return
+		}
+		headers := map[string]string{"Authorization": "Bearer " + token, "X-Kiko-Work-Input": inputID}
+		url := w.Backend.URL + path
+		if cfg.Mode == "chat" {
+			if out.ChatMCP == nil {
+				out.ChatMCP = map[string]harness.ChatMCPServer{}
+			}
+			exposure := make(map[string]string, len(tools))
+			for _, tool := range tools {
+				exposure[tool] = "direct"
+			}
+			out.ChatMCP[name] = harness.ChatMCPServer{URL: url, Headers: headers, ToolExposure: exposure, RequiredTools: tools}
+			return
+		}
+		if out.RelayServers == nil {
+			out.RelayServers = map[string]harness.RelayServer{}
+		}
+		if out.RelayHeaders == nil {
+			out.RelayHeaders = map[string]map[string]string{}
+		}
+		exposure := make(map[string]string, len(tools))
+		for _, tool := range tools {
+			exposure[tool] = "direct"
+		}
+		out.RelayServers[name] = harness.RelayServer{URL: url, ToolExposure: exposure}
+		out.RelayHeaders[name] = headers
+	}
+	mount("plan_dag", "/mcp/work-items/plan-dag", cfg.PlanDagToken, []string{
+		"task_card_save_plan", "task_card_dispatch_step", "task_card_dispatch_review_step", "workspace_list_pool_capabilities",
+	})
+	mount("step_worker", "/mcp/work-items/step-worker", cfg.StepWorkerToken, []string{
+		"step_submit_output", "step_report_blocker",
+	})
+	mount("reviewer", "/mcp/work-items/reviewer", cfg.ReviewerToken, []string{
+		"task_card_submit_review_verdict",
+	})
+	mount("employee_memory", "/mcp/work-items/memory", cfg.MemoryToken, []string{
+		"memory_remember", "memory_search", "memory_recall_tasks", "org_lookup",
+	})
 }
 
 func (w *Worker) configureConversationFiles(out *preparedSession, current repository.Work, cfg integration.HarnessConfig) {

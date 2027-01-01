@@ -82,7 +82,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.27.2'
+          go-version: '1.27.5'
           cache-dependency-path: backend/go.sum
       - name: Verify official catalog English copy and landing page reserved routes
         working-directory: backend

@@ -123,13 +123,11 @@ func (s *Server) wrap(route string, op operation) http.HandlerFunc {
 			status = 503
 			code = "dependency_unavailable"
 			message := "服务暂时不可用"
-			var e *service.Error
-			var pe *platform.Error
-			if errors.As(err, &e) {
+			if e, ok := errors.AsType[*service.Error](err); ok {
 				status = e.Status
 				code = e.Code
 				message = e.Message
-			} else if errors.As(err, &pe) {
+			} else if pe, ok := errors.AsType[*platform.Error](err); ok {
 				status = pe.Status
 				code = pe.Code
 				message = pe.Message

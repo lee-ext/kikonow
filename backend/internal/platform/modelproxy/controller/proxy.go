@@ -136,8 +136,7 @@ func (p Proxy) serve(w http.ResponseWriter, r *http.Request, protocol string) {
 	deadline := time.Now().Add(3 * time.Minute)
 	call, e := p.Calls.Admit(r.Context(), key, id, protocol, deadline)
 	if e != nil {
-		var failure *platform.Error
-		if errors.As(e, &failure) {
+		if failure, ok := errors.AsType[*platform.Error](e); ok {
 			writeError(w, protocol, failure.Status, failure.Code, failure.Message)
 		} else {
 			writeError(w, protocol, 503, "model_proxy_unavailable", "模型代理暂不可用")

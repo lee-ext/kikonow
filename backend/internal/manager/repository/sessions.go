@@ -514,8 +514,7 @@ func (t *sessionTx) InsertSession(v service.Session) error {
 		channelActor = a.ID
 	}
 	_, err = t.tx.ExecContext(t.ctx, `INSERT INTO manager_sessions(id,workspace_id,agent_id,conversation_id,task_id,created_by,mode,title,configuration,created_at,channel_created_by,task_space_id,task_space_agent_epoch) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,(SELECT admission_epoch FROM manager_task_space_agents WHERE task_space_id=$12 AND agent_id=$3))`, v.ID, v.WorkspaceID, v.AgentID, nullID(v.ConversationID), v.TaskID, webActor, v.Mode, v.Title, cfg, v.CreatedAt, channelActor, v.TaskSpaceID)
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) && pe.ConstraintName == "manager_chat_unique" {
+	if pe, ok := errors.AsType[*pgconn.PgError](err); ok && pe.ConstraintName == "manager_chat_unique" {
 		return service.Fail("chat_session_exists", 409, "业务会话已有主对话")
 	}
 	if err != nil {

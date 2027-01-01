@@ -84,9 +84,8 @@ func (s *Server) saveGithubSubscription(r *http.Request, actor string, st servic
 	s.triggerEndpoint(&saved)
 	fail := func(e error) (service.Trigger, error) {
 		saved.InitialCredential = nil
-		var p *service.Error
 		saved.GithubSetupError = "github_hook_unavailable"
-		if errors.As(e, &p) {
+		if p, ok := errors.AsType[*service.Error](e); ok {
 			saved.GithubSetupError = p.Code
 		}
 		return saved, nil

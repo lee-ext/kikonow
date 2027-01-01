@@ -85,8 +85,8 @@ func (s *Server) wechatDraftImage(cfg manager.HarnessConfig, path string, cover 
 func wechatDraftResponse(out any, err error) (json.RawMessage, error) {
 	failed := err != nil
 	if failed {
-		var known *platform.Error
-		if !errors.As(err, &known) {
+		known, knownOK := errors.AsType[*platform.Error](err)
+		if !knownOK {
 			return nil, err
 		}
 		out = map[string]string{"code": known.Code, "message": known.Message}

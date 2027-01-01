@@ -286,8 +286,7 @@ func finishRelayCallWithRetry(ctx context.Context, store relayStore, v service.D
 		if finishErr == nil {
 			return nil
 		}
-		var conflict *service.Error
-		if errors.As(finishErr, &conflict) && conflict.Status == 409 {
+		if conflict, ok := errors.AsType[*service.Error](finishErr); ok && conflict.Status == 409 {
 			return finishErr
 		}
 	}
@@ -298,12 +297,10 @@ func finishRelayCallWithRetry(ctx context.Context, store relayStore, v service.D
 // upstream bodies or credentials. Unknown/unannotated tools may have written.
 func relayFailure(plugin platform.RuntimePlugin, tool string, cause error) (status, code, message string) {
 	status, code, message = "unknown", "mcp_upstream_error", "Upstream tool outcome unavailable"
-	var before *platform.MCPNotDispatched
-	var err *platform.Error
-	if plugin.ReadOnlyTool(tool) || errors.As(cause, &before) {
+	if _, ok := errors.AsType[*platform.MCPNotDispatched](cause); plugin.ReadOnlyTool(tool) || ok {
 		status = "failed"
 	}
-	if errors.As(cause, &err) {
+	if err, ok := errors.AsType[*platform.Error](cause); ok {
 		switch err.Code {
 		case "mcp_auth_failed":
 			return "failed", err.Code, "Upstream authentication or permission denied"

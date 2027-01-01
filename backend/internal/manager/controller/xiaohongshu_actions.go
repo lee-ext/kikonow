@@ -1,11 +1,11 @@
 package controller
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -382,9 +382,7 @@ func (s *Server) CallXiaohongshuCLI(ctx context.Context, cfg manager.HarnessConf
 	}
 	op := xiaohongshuOperation{server: s, store: store, config: cfg, scope: manager.HumanRuntimeScope{Identity: id, InputID: cfg.InputID}, accounts: accounts}
 	decode := func(dst any) error {
-		dec := json.NewDecoder(bytes.NewReader(rawArgs))
-		dec.DisallowUnknownFields()
-		return dec.Decode(dst)
+		return jsonv2.Unmarshal(rawArgs, dst, jsonv2.RejectUnknownMembers(true))
 	}
 	var out manager.XiaohongshuProposal
 	switch action {

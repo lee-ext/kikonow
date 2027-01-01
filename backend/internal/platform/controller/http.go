@@ -2,9 +2,10 @@
 package controller
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"github.com/unrealm-ai/kikonow/backend/internal/platform/imagegen"
 	mpcontroller "github.com/unrealm-ai/kikonow/backend/internal/platform/modelproxy/controller"
@@ -284,18 +285,16 @@ func decode(r *http.Request, v any) error {
 	if err != nil {
 		return service.Fail("invalid_request", 400, "请求内容过大")
 	}
-	var fields map[string]json.RawMessage
-	if err = json.Unmarshal(data, &fields); err != nil || fields == nil {
+	var fields map[string]jsontext.Value
+	if err = jsonv2.Unmarshal(data, &fields); err != nil || fields == nil {
 		return service.Fail("invalid_request", 400, "请求参数无效")
 	}
 	for _, value := range fields {
-		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+		if value.Kind() == 'n' {
 			return service.Fail("invalid_request", 400, "字段不能为 null")
 		}
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err = d.Decode(v); err != nil {
+	if err = jsonv2.Unmarshal(data, v, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return service.Fail("invalid_request", 400, "请求参数无效")
 	}
 	return nil

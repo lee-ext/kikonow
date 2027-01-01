@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -69,7 +70,7 @@ func (s *Server) pluginRelay(w http.ResponseWriter, r *http.Request) {
 	}
 	var rpc relayRPC
 	data, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if e != nil || json.Unmarshal(data, &rpc) != nil || rpc.JSONRPC != "2.0" || len(rpc.ID) > 128 {
+	if e != nil || jsonv2.Unmarshal(data, &rpc) != nil || rpc.JSONRPC != "2.0" || len(rpc.ID) > 128 {
 		http.Error(w, "invalid request", 400)
 		return
 	}

@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"github.com/unrealm-ai/kikonow/backend/internal/requestorigin"
 	"io"
@@ -12,7 +14,6 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/unrealm-ai/kikonow/backend/internal/manager/service"
@@ -175,61 +176,38 @@ func decodeJSONBody(r *http.Request, v any, allowEmpty bool) error {
 	if allowEmpty && len(data) == 0 {
 		return nil
 	}
-	if !strings.HasPrefix(strings.TrimSpace(string(data)), "{") || uniqueKeys(json.NewDecoder(bytes.NewReader(data)), 0) != nil {
+	if !validRequestObject(data) {
 		return service.Fail("invalid_argument", 400, "请求必须是字段不重复的 JSON 对象")
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(v); err != nil {
+	if err := jsonv2.Unmarshal(data, v, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return service.Fail("invalid_argument", 400, "请求正文无效")
-	}
-	if err := d.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return service.Fail("invalid_argument", 400, "请求只能包含一个 JSON 对象")
 	}
 	return nil
 }
 
-func uniqueKeys(d *json.Decoder, depth int) error {
-	if depth > 64 {
-		return errors.New("JSON nesting limit")
+// Validate the envelope and the existing depth limit even inside raw JSON fields.
+// jsontext rejects duplicate names (including escapes) and invalid UTF-8.
+func validRequestObject(data []byte) bool {
+	d := jsontext.NewDecoder(bytes.NewReader(data))
+	if d.PeekKind() != '{' {
+		return false
 	}
-	v, err := d.Token()
-	if err != nil {
-		return err
-	}
-	delim, ok := v.(json.Delim)
-	if !ok {
-		return nil
-	}
-	switch delim {
-	case '{':
-		seen := map[string]bool{}
-		for d.More() {
-			key, err := d.Token()
-			if err != nil {
-				return err
-			}
-			name, ok := key.(string)
-			if !ok || seen[name] {
-				return errors.New("duplicate JSON field")
-			}
-			seen[name] = true
-			if err = uniqueKeys(d, depth+1); err != nil {
-				return err
-			}
+	for {
+		depth := d.StackDepth()
+		tok, err := d.ReadToken()
+		if err != nil {
+			return false
 		}
-	case '[':
-		for d.More() {
-			if err = uniqueKeys(d, depth+1); err != nil {
-				return err
-			}
+		if depth > 64 && tok.Kind() != '}' && tok.Kind() != ']' {
+			return false
 		}
-	default:
-		return errors.New("invalid JSON")
+		if d.StackDepth() == 0 {
+			_, err = d.ReadToken()
+			return errors.Is(err, io.EOF)
+		}
 	}
-	_, err = d.Token()
-	return err
 }
+
 func (s *Server) requestActor(r *http.Request) (string, error) {
 	if a, ok := platform.WorkspaceMCPFrom(r.Context()); ok && a.Workspace == workspace(r) {
 		return a.ID, nil

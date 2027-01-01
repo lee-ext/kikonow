@@ -16,8 +16,7 @@ func retrySessionTransaction(ctx context.Context, attempt func() error) error {
 			return err
 		}
 		err := attempt()
-		var pg *pgconn.PgError
-		if err == nil || n == 2 || !errors.As(err, &pg) || pg.Code != "40P01" {
+		if pg, ok := errors.AsType[*pgconn.PgError](err); err == nil || n == 2 || !ok || pg.Code != "40P01" {
 			return err
 		}
 		timer := time.NewTimer(time.Duration(n+1) * 10 * time.Millisecond)

@@ -50,7 +50,7 @@ func TestChannelWorkerTemporaryItemFailureDoesNotHoldOtherLeasedJobs(t *testing.
 	delivered := make(chan string, 2)
 	done := make(chan error, 1)
 	go func() {
-		done <- runChannelPoll(ctx, &Backend{}, "group_checks", func(context.Context) ([]string, error) {
+		done <- (&Backend{}).runChannelPoll(ctx, "group_checks", func(context.Context) ([]string, error) {
 			return []string{"A", "B"}, nil
 		}, func(_ context.Context, item string) error {
 			delivered <- item

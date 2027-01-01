@@ -192,13 +192,11 @@ func (s *Server) wrap(route string, op operation) http.HandlerFunc {
 			status = 503
 			code = "internal_error"
 			message := "服务暂时不可用，请稍后重试"
-			var e *service.Error
-			var we *service.WorkspaceError
-			if errors.As(err, &e) {
+			if e, ok := errors.AsType[*service.Error](err); ok {
 				status = e.Status
 				code = e.Code
 				message = e.Message
-			} else if errors.As(err, &we) {
+			} else if we, ok := errors.AsType[*service.WorkspaceError](err); ok {
 				status = we.Status
 				code = we.Code
 				message = we.Message
@@ -207,8 +205,7 @@ func (s *Server) wrap(route string, op operation) http.HandlerFunc {
 				code = "not_found"
 				message = "资源不存在"
 			}
-			var retry *service.EmailCodeRetry
-			if errors.As(err, &retry) {
+			if retry, ok := errors.AsType[*service.EmailCodeRetry](err); ok {
 				w.Header().Set("Retry-After", strconv.Itoa(retry.Seconds))
 			}
 			value = map[string]any{"error": map[string]string{"code": code, "message": message, "request_id": id}}
@@ -429,8 +426,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, int, error)
 		}
 	}
 	a, t, e := s.Auth.Login(r.Context(), b.Email, b.Method, b.Password, b.Code, b.Challenge, s.source(r))
-	var pending *service.PasswordVerificationPending
-	if errors.As(e, &pending) {
+	if pending, ok := errors.AsType[*service.PasswordVerificationPending](e); ok {
 		return pending.ChallengeReceipt, http.StatusAccepted, nil
 	}
 	if e != nil {

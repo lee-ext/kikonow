@@ -95,8 +95,7 @@ func ChannelInternalRoutes(m *http.ServeMux, s *service.ChannelService, token st
 			}
 			if e != nil {
 				status, code := 503, "channel_unavailable"
-				var se *service.Error
-				if errors.As(e, &se) {
+				if se, ok := errors.AsType[*service.Error](e); ok {
 					status, code = se.Status, se.Code
 				}
 				w.WriteHeader(status)
